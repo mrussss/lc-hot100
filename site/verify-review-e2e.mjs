@@ -565,7 +565,7 @@ async function main() {
       const summaryWhileSearching = (await panel.locator("summary").innerText()).replace(/\s+/g, " ").trim();
       const row = panel.locator("div.rounded-xl").filter({ hasText: "两数之和" }).first();
       const rowText = (await row.innerText()).replace(/\n+/g, " | ");
-      assert(rowText.includes("1. 两数之和"), `搜索行不是题 1: ${rowText}`);
+      assert(rowText.includes("两数之和"), `搜索行不是题 1: ${rowText}`);
       const putsBefore = bridge.puts.length;
       await row.getByRole("button", { name: "加入", exact: true }).click();
       const put = await waitFor("add PUT /api/review", () => bridge.puts.slice(putsBefore).find((p) => p.action?.type === "add") ?? null);
@@ -611,7 +611,7 @@ async function main() {
       const body = await bodyText(page);
       assert(body.includes(`下一批复习日期：${expectedDue}。`), `无到期卡片未显示下一批复习日期: ${expectedDue}`);
       await waitFor("同步状态显示「已保存到本地」", async () => (await page.locator('[role="status"]').first().innerText()).includes("已保存到本地"));
-      assert((await panel.getByRole("link", { name: "1. 两数之和", exact: true }).count()) === 0, "加入后添加列表不应再出现题 1");
+      assert((await panel.locator('[data-review-add-card="1"]').count()) === 0, "加入后添加列表不应再出现题 1");
       const local = await readState(page);
       assertEqual(local.items["1"].dueAt, expectedDue, "localStorage dueAt");
       return { stats, planText, nextDueCard: `下一批复习日期：${expectedDue}。`, untrackedLabel: "99 道未加入", syncText: "已保存到本地" };
@@ -943,7 +943,7 @@ async function main() {
       await shot(page, "12-stale-banner-after-remove.png");
       const panel = addPanel(page);
       await panel.locator('input[type="search"]').fill("两数之和");
-      await waitFor("题 1 回到添加列表", async () => (await panel.getByRole("link", { name: "1. 两数之和", exact: true }).count()) > 0);
+      await waitFor("题 1 回到添加列表", async () => (await panel.locator('[data-review-add-card="1"]').count()) > 0);
       const rowText = (await panel.locator("div.rounded-xl").filter({ hasText: "两数之和" }).first().innerText()).replace(/\n+/g, " | ");
       await panel.locator('input[type="search"]').fill("");
       return { putSeq: put.seq, action: put.action, stats: await readStats(page), planText, addListRow: rowText, bannerAfterRemove: await bannerText(page) };

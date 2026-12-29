@@ -5,8 +5,8 @@ import clsx from "clsx";
 import NextLink from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
-import { ChevronDown, DocIcon, EyeIcon, PlayIcon, ExternalIcon } from "@/components/icons";
-import { PixelTitle } from "@/components/pixel";
+import { ChevronDown, ChevronRight, DocIcon, EyeIcon, PlayIcon, ExternalIcon } from "@/components/icons";
+import { LevelPixels, PixelTitle } from "@/components/pixel";
 import { LevelChip, TierChip, TopicChip } from "@/components/tags";
 import { KPIGroup } from "@/components/ui";
 import { ForgettingCurve } from "@/components/review/forgetting-curve";
@@ -582,7 +582,7 @@ export function ReviewBoard() {
               </SearchField.Group>
             </SearchField>
             <p className="m-0 text-xs leading-5 text-muted sm:text-right">
-              {isEn ? "First review is tomorrow. You can also add from a problem page." : "加入后明天首复；也可以在题目页点「加入复习」。"}
+              {isEn ? "Click a card to add it. First review is tomorrow." : "点题目卡片即可加入；加入后明天首次复习。"}
             </p>
           </div>
           {indexError && !index ? (
@@ -590,33 +590,35 @@ export function ReviewBoard() {
           ) : indexLoading && !index ? (
             <p className="mt-4 text-sm text-muted">{isEn ? "Loading problems..." : "正在加载题目…"}</p>
           ) : (
-            <div className="mt-4 overflow-hidden rounded-2xl border border-separator/70">
-              <div className="hidden grid-cols-[minmax(0,1fr)_5rem_5rem_4.5rem_4rem] items-center gap-3 border-b border-separator/70 bg-surface-secondary/40 px-3 py-2 font-pixel text-[9px] tracking-wider text-muted sm:grid">
-                <span>{isEn ? "PROBLEM" : "题目"}</span>
-                <span>{isEn ? "LEVEL" : "难度"}</span>
-                <span>{isEn ? "TOPIC" : "题型"}</span>
-                <span>{isEn ? "PRIORITY" : "重要度"}</span>
-                <span />
-              </div>
-              <div className="max-h-[380px] overflow-y-auto p-1">
-                {untracked.map((problem) => {
-                  const tierColor = problem.tier === "Hot 20" ? "text-danger" : problem.tier === "P0" ? "text-accent" : "text-muted";
-                  return (
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-2 transition-colors hover:bg-foreground/[0.035] sm:grid-cols-[minmax(0,1fr)_5rem_5rem_4.5rem_4rem]" key={problem.id}>
-                      <div className="min-w-0">
-                        <ProblemLink problem={problem} locale={locale}>{problem.id}. {problem.name}</ProblemLink>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 sm:hidden"><LevelChip level={problem.level} /><TierChip tier={problem.tier} /><span className="text-[11px] text-muted">{problem.topic}</span></div>
-                      </div>
-                      <span className="hidden sm:block"><LevelChip level={problem.level} /></span>
-                      <span className="hidden truncate text-xs text-muted sm:block">{problem.topic}</span>
-                      <span className={`hidden font-pixel text-[10px] ${tierColor} sm:block`}>{problem.tier}</span>
-                      <button aria-label={isEn ? "Add" : "加入"} className="inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium text-accent transition-colors hover:bg-accent/10" onClick={() => add(problem.id)} type="button">
-                        <span aria-hidden className="font-pixel text-[12px]">+</span>{isEn ? "Add" : "加入"}
-                      </button>
-                    </div>
-                  );
-                })}
-                {!untracked.length && <p className="px-2 py-2 text-sm text-muted">{isEn ? "No matching problems left." : "没有符合条件的题目。"}</p>}
+            <div className="mt-4 max-h-[580px] overflow-y-auto pe-1 pt-1">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {untracked.map((problem) => (
+                  <div className="h-full rounded-xl" data-review-add-card={problem.id} key={problem.id}>
+                    <button
+                      aria-label={isEn ? "Add" : "加入"}
+                      className="group block h-full w-full rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      onClick={() => add(problem.id)}
+                      type="button"
+                    >
+                      <span className="card card--default flex h-full min-h-[118px] flex-col gap-3 p-4 transition duration-200 group-hover:-translate-y-0.5 group-hover:border-accent/30 group-hover:shadow-lg">
+                        <span className="flex items-center justify-between">
+                          <span className="font-pixel text-[11px] tracking-wider text-muted">#{problem.id}</span>
+                          <span className="inline-flex items-center gap-1 text-[11px] text-muted transition-colors group-hover:text-accent">
+                            <span aria-hidden className="font-pixel text-[12px]">+</span>{isEn ? "Add" : "加入"}
+                          </span>
+                        </span>
+                        <span className="text-[15px] font-semibold leading-snug transition-colors group-hover:text-accent">{problem.name}</span>
+                        <span className="mt-auto flex flex-wrap items-center gap-2">
+                          <LevelPixels level={problem.level} />
+                          <TopicChip topic={problem.topic} />
+                          <TierChip tier={problem.tier} />
+                          <ChevronRight className="ms-auto text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent" height={14} width={14} />
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                ))}
+                {!untracked.length && <p className="col-span-full px-2 py-4 text-sm text-muted">{isEn ? "No matching problems left." : "没有符合条件的题目。"}</p>}
               </div>
             </div>
           )}
