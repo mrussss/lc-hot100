@@ -175,10 +175,10 @@ export const DOCK_SIZE_KEY = "hot100:practice:dock-size";
 const DOCK_DEFAULT = 0.38;
 function useDockSize() {
   const [size, setSize, commit] = useStoredFraction(DOCK_SIZE_KEY, DOCK_DEFAULT, 0.15, 0.8);
-  // 整行有多宽：和 practice.css 的 width: min(1744px, 100vw - 48px) 一致
+  // 整行有多宽：和 practice.css 的 --practice-row: calc(100vw - 48px) 一致
   const [row, setRow] = useState(1152);
   useEffect(() => {
-    const update = () => setRow(Math.min(1744, window.innerWidth - 48));
+    const update = () => setRow(Math.max(1, window.innerWidth - 48));
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);

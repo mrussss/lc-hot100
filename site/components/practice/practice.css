@@ -344,14 +344,15 @@ button.practice-status-where:disabled { opacity: 0.6; }
  * 练习区和拖动条是 position: fixed，钉在顶栏下面的同一个位置，滚到页面最底下也不会被页脚顶上去；
  * 网格的第 2、3 列只是给它们留出位置。位置用下面三个变量算（桌面隐藏了原生滚动条，100vw 就是页面宽度）：
  *   --practice-row 整行宽度（= .problem-page-layout 的宽度），--practice-dock-w 练习区宽度，--practice-right 整行右边到屏幕右边的距离。
+ *   宽屏不再把整行卡在 1744px：练习区展开时尽量用满屏幕，只在两侧各留 24px（和窄屏时一样）。
  */
 @media (min-width: 1200px) {
   :root {
-    --practice-row: min(1744px, calc(100vw - 48px));
+    --practice-row: calc(100vw - 48px);
     --practice-dock-w: clamp(360px, calc(var(--practice-dock, 0.38) * var(--practice-row)), calc(var(--practice-row) - 584px));
     --practice-right: calc((100vw - var(--practice-row)) / 2);
   }
-  html:not([data-practice="closed"]) body:has(.problem-page-layout) .site-header-inner { max-width: min(1792px, 100vw); }
+  html:not([data-practice="closed"]) body:has(.problem-page-layout) .site-header-inner { max-width: min(calc(var(--practice-row) + 48px), 100vw); }
   /* 题目页最底下不再留一大段空白；页脚的字放在正文那一列下面，不被右边钉住的练习区盖住 */
   main:has(.problem-page-layout) { padding-bottom: 24px; }
   html:not([data-practice="closed"]) body:has(.problem-page-layout) > footer { padding-left: var(--practice-right); padding-right: calc(var(--practice-right) + var(--practice-dock-w) + 24px); }
@@ -360,8 +361,8 @@ button.practice-status-where:disabled { opacity: 0.6; }
     grid-template-columns: minmax(0, 1fr) 24px var(--practice-dock-w);
     align-items: start;
     column-gap: 0;
-    width: min(1744px, calc(100vw - 48px));
-    margin-left: calc((100% - min(1744px, calc(100vw - 48px))) / 2);
+    width: var(--practice-row);
+    margin-left: calc((100% - var(--practice-row)) / 2);
     transition: width 320ms cubic-bezier(0.2, 0.8, 0.2, 1), margin-left 320ms cubic-bezier(0.2, 0.8, 0.2, 1), grid-template-columns 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .problem-page-layout > :first-child { grid-column: 1; grid-row: 1; }
