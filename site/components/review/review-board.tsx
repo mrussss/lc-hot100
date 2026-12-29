@@ -573,10 +573,7 @@ export function ReviewBoard() {
           <ChevronDown className="shrink-0 text-muted transition-transform group-open:rotate-180" height={14} width={14} />
         </summary>
         <div className="border-t border-separator px-4 pb-4 pt-4 sm:px-5">
-          <p className="text-xs leading-5 text-muted">
-            {isEn ? "After adding, the first review is tomorrow. You can also add from any problem page." : "加入后，第一次复习默认安排在明天。也可以在任意题目页点「加入复习」；想现在练，加入后在计划里点「提前复习」。"}
-          </p>
-          <div className="mt-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <SearchField aria-label={isEn ? "Search problems to add" : "搜索要加入复习的题目"} className="w-full sm:max-w-sm" onChange={setQuery} value={query}>
               <SearchField.Group>
                 <SearchField.SearchIcon />
@@ -584,26 +581,43 @@ export function ReviewBoard() {
                 <SearchField.ClearButton />
               </SearchField.Group>
             </SearchField>
+            <p className="m-0 text-xs leading-5 text-muted sm:text-right">
+              {isEn ? "First review is tomorrow. You can also add from a problem page." : "加入后明天首复；也可以在题目页点「加入复习」。"}
+            </p>
           </div>
           {indexError && !index ? (
             <p className="mt-4 text-sm text-danger">{isEn ? "Could not load the problem index." : "题目索引加载失败。"}</p>
           ) : indexLoading && !index ? (
             <p className="mt-4 text-sm text-muted">{isEn ? "Loading problems..." : "正在加载题目…"}</p>
           ) : (
-            <div className="mt-4 grid max-h-[390px] gap-0 overflow-y-auto pe-1 sm:grid-cols-2 sm:gap-x-5">
-              {untracked.map((problem) => (
-                <div className="flex items-center justify-between gap-2 rounded-xl px-2 py-2 transition-colors hover:bg-foreground/[0.035]" key={problem.id}>
-                  <div className="flex min-w-0 flex-1 items-start gap-2">
-                    <span className="mt-0.5 w-7 shrink-0 font-mono text-[11px] text-muted">#{problem.id}</span>
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <ProblemLink problem={problem} locale={locale}>{problem.id}. {problem.name}</ProblemLink>
-                      <div className="flex flex-wrap items-center gap-1.5"><LevelChip level={problem.level} /><TierChip tier={problem.tier} /><span className="text-[11px] text-muted">{problem.topic}</span></div>
+            <div className="mt-4 overflow-hidden rounded-2xl border border-separator/70">
+              <div className="hidden grid-cols-[minmax(0,1fr)_5rem_5rem_4.5rem_4rem] items-center gap-3 border-b border-separator/70 bg-surface-secondary/40 px-3 py-2 font-pixel text-[9px] tracking-wider text-muted sm:grid">
+                <span>{isEn ? "PROBLEM" : "题目"}</span>
+                <span>{isEn ? "LEVEL" : "难度"}</span>
+                <span>{isEn ? "TOPIC" : "题型"}</span>
+                <span>{isEn ? "PRIORITY" : "重要度"}</span>
+                <span />
+              </div>
+              <div className="max-h-[380px] overflow-y-auto p-1">
+                {untracked.map((problem) => {
+                  const tierColor = problem.tier === "Hot 20" ? "text-danger" : problem.tier === "P0" ? "text-accent" : "text-muted";
+                  return (
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-2 transition-colors hover:bg-foreground/[0.035] sm:grid-cols-[minmax(0,1fr)_5rem_5rem_4.5rem_4rem]" key={problem.id}>
+                      <div className="min-w-0">
+                        <ProblemLink problem={problem} locale={locale}>{problem.id}. {problem.name}</ProblemLink>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 sm:hidden"><LevelChip level={problem.level} /><TierChip tier={problem.tier} /><span className="text-[11px] text-muted">{problem.topic}</span></div>
+                      </div>
+                      <span className="hidden sm:block"><LevelChip level={problem.level} /></span>
+                      <span className="hidden truncate text-xs text-muted sm:block">{problem.topic}</span>
+                      <span className={`hidden font-pixel text-[10px] ${tierColor} sm:block`}>{problem.tier}</span>
+                      <button aria-label={isEn ? "Add" : "加入"} className="inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium text-accent transition-colors hover:bg-accent/10" onClick={() => add(problem.id)} type="button">
+                        <span aria-hidden className="font-pixel text-[12px]">+</span>{isEn ? "Add" : "加入"}
+                      </button>
                     </div>
-                  </div>
-                  <Button onPress={() => add(problem.id)} size="sm" variant="secondary">{isEn ? "Add" : "加入"}</Button>
-                </div>
-              ))}
-              {!untracked.length && <p className="text-sm text-muted">{isEn ? "No matching problems left." : "没有符合条件的题目。"}</p>}
+                  );
+                })}
+                {!untracked.length && <p className="px-2 py-2 text-sm text-muted">{isEn ? "No matching problems left." : "没有符合条件的题目。"}</p>}
+              </div>
             </div>
           )}
         </div>
