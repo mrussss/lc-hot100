@@ -539,6 +539,7 @@ async function main() {
       for (const text of ["今天没有到期的题目。", "还没有题目。在下面「添加题目」里挑几道热题加进来。", "学完一题后，在下面把它加入计划；第一次复习安排在明天。"]) {
         assert(body.includes(text), `缺少空状态文案: ${text}`);
       }
+      assert(!body.includes("提前复习"), "空状态不应提示不存在的「提前复习」入口");
       assert((await page.getByRole("button", { name: /开始今日复习/ }).count()) === 0, "空状态不应显示「开始今日复习」按钮");
       const header = await readHeaderReview(page);
       assert(header.ariaLabel === "艾宾浩斯复习", `空状态 header aria-label 不应带到期数: ${header.ariaLabel}`);
@@ -589,6 +590,11 @@ async function main() {
       await waitFor("空状态顶部搜索也能筛出添加卡片", async () => (await addPanel(page).locator("[data-review-add-card]").count()) === 1);
       await search.fill("");
       await waitFor("清空顶部搜索恢复 100 张添加卡片", async () => (await addPanel(page).locator("[data-review-add-card]").count()) === 100);
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+      await page.keyboard.press("/");
+      await page.waitForTimeout(150);
+      assertEqual(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""), "搜索复习题目", "按 / 应聚焦搜索框");
+      assertEqual(await search.inputValue(), "", "按 / 聚焦搜索框时不应把斜杠输入进去");
       return { groupBy: ["重要程度", "难度", "题型"], filters: ["全部", "今日到期", "未到期"], searchVisible: true, searchFiltersAddCardsInEmptyState: true };
     });
 
@@ -1090,6 +1096,7 @@ async function main() {
       await page.reload({ waitUntil: "domcontentloaded" });
       const plan = planSection(page);
       await waitFor("多题复习计划显示 4 张卡", async () => (await plan.locator("[data-review-card]").count()) === 4);
+      assert((await plan.innerText()).includes("CLEAR FOR TODAY"), "未筛选时应显示今日队列已清空状态");
       const headings = async () => (await plan.locator("h2").allInnerTexts()).map((text) => text.trim()).filter((text) => text !== "我的复习计划");
       assertEqual(await headings(), ["Hot 20 · 重点", "P0 · 必做"], "重要程度分组顺序");
       assert((await plan.locator("[data-review-next-hint]").count()) === 4, "每张计划卡片都应有下次复习日期小字");
@@ -1107,12 +1114,15 @@ async function main() {
       await search.fill("两数之和");
       await waitFor("搜索两数之和只剩 1 张卡", async () => (await plan.locator("[data-review-card]").count()) === 1);
       assert((await plan.locator('[data-review-card="1"]').count()) === 1, "搜索应只剩题 1");
+      assert(!(await plan.innerText()).includes("CLEAR FOR TODAY"), "搜索时不应继续显示今日队列清空卡片");
       await search.fill("哈希");
       await waitFor("搜索题型哈希得到 2 张卡", async () => (await plan.locator("[data-review-card]").count()) === 2);
       await search.fill("不存在的题");
       await waitFor("搜索无结果显示空提示", async () => (await plan.innerText()).includes("没有符合条件的题目"));
-      await search.fill("");
-      await waitFor("清空搜索恢复 4 张卡", async () => (await plan.locator("[data-review-card]").count()) === 4);
+      await plan.getByRole("button", { name: "清除搜索和筛选", exact: true }).click();
+      await waitFor("清除搜索恢复 4 张卡", async () => (await plan.locator("[data-review-card]").count()) === 4);
+      assertEqual(await search.inputValue(), "", "清除搜索按钮应清空搜索词");
+      assert((await plan.innerText()).includes("CLEAR FOR TODAY"), "清空搜索后应恢复今日队列清空状态");
 
       await plan.getByRole("radio", { name: "今日到期", exact: true }).click();
       await waitFor("未到期筛选在无到期题时为空", async () => (await plan.innerText()).includes("没有符合条件的题目"));

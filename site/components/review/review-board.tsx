@@ -35,6 +35,12 @@ const RATING_TONE: Record<ReviewRating, { border: string; dot: string; text: str
   hard: { border: "border-accent/30 hover:border-accent hover:bg-accent/5", dot: "bg-accent", text: "text-accent" },
   good: { border: "border-success/35 hover:border-success hover:bg-success/5", dot: "bg-success", text: "text-success" },
 };
+const REVIEW_STAGE_LABELS_EN = ["Day 1", "Day 3", "Day 7", "Day 15", "Day 30"] as const;
+
+function reviewStageLabel(level: number, isEn: boolean): string {
+  const index = Math.min(Math.max(0, level), REVIEW_STAGE_LABELS.length - 1);
+  return isEn ? REVIEW_STAGE_LABELS_EN[index] : REVIEW_STAGE_LABELS[index];
+}
 
 function dueText(item: ReviewItem, today: string, isEn: boolean): string {
   if (item.mastered) return isEn ? "Mastered" : "已掌握";
@@ -130,7 +136,7 @@ function ReviewSession({
           <span className="size-2 rounded-full bg-accent" />
           {isEn ? "REVIEW IN PROGRESS" : "正在复习"}
           <span className="text-accent">·</span>
-          <span>{REVIEW_STAGE_LABELS[item.level]}</span>
+          <span>{reviewStageLabel(item.level, isEn)}</span>
           {overdue > 0 && <span className="text-danger">· {isEn ? `${overdue}d overdue` : `逾期 ${overdue} 天`}</span>}
         </div>
         <button className="text-xs text-muted transition-colors hover:text-foreground" onClick={onClose} type="button">
@@ -150,7 +156,7 @@ function ReviewSession({
               <TierChip tier={problem.tier} />
               <span className="ms-1 inline-flex items-center gap-2 text-xs text-muted">
                 <StageDots item={item} />
-                {REVIEW_STAGE_LABELS[item.level]}
+                {reviewStageLabel(item.level, isEn)}
               </span>
             </div>
           </div>
@@ -318,7 +324,7 @@ function ReviewProblemCard({
   const nextHint = item.mastered
     ? (isEn ? "Mastered · no next review" : "已掌握 · 无需再排期")
     : item.dueAt
-      ? (isEn ? `${REVIEW_STAGE_LABELS[item.level]} · next review ${item.dueAt}` : `${REVIEW_STAGE_LABELS[item.level]} · 下次复习 ${item.dueAt}`)
+    ? (isEn ? `${reviewStageLabel(item.level, true)} · next review ${item.dueAt}` : `${REVIEW_STAGE_LABELS[item.level]} · 下次复习 ${item.dueAt}`)
       : (isEn ? "Next review: not scheduled" : "下次复习：未安排");
 
   return (
@@ -521,6 +527,7 @@ export function ReviewBoard() {
           : (isEn ? "Connecting to local sync bridge..." : "正在连接本地同步桥…");
   const syncTone = sync.phase === "error" || sync.phase === "offline" ? "bg-warning" : sync.phase === "saving" ? "bg-accent" : "bg-success";
   const nextDate = trackedSorted[0]?.item.dueAt;
+  const reviewListIsFiltered = trackedSorted.length > 0 && (listQuery.trim().length > 0 || reviewFilter !== "all");
   const stats = [
     { title: isEn ? "DUE TODAY" : "今日到期", value: counts.due },
     { title: isEn ? "IN PLAN" : "复习计划中", value: counts.tracked },
@@ -661,13 +668,13 @@ export function ReviewBoard() {
           </div>
         </div>
 
-        {counts.due === 0 && (
+        {counts.due === 0 && !reviewListIsFiltered && (
           <Card className="relative flex flex-col items-center gap-3 overflow-hidden px-6 py-7 text-center">
             <span className="font-pixel text-[11px] tracking-[0.18em] text-accent">CLEAR FOR TODAY</span>
             <p className="text-base font-medium">{isEn ? "No problems are due today." : "今天没有到期的题目。"}</p>
             <p className="max-w-2xl text-sm leading-6 text-muted">
               {trackedSorted.length === 0 && masteredSorted.length === 0
-                ? (isEn ? "Nothing here yet. Add a hot problem below; its first review will be tomorrow. The search and grouping above already work on the available cards below; the due/upcoming filter applies once you have a plan." : "还没有题目。在下面「添加题目」里挑几道热题加进来。学完一题后，在下面把它加入计划；第一次复习安排在明天。想马上试一遍，也可以用下面的「提前复习」。上面的搜索和分组现在就能筛选题库；加入后，「今日到期 / 未到期」筛选也会生效。")
+                ? (isEn ? "Nothing here yet. Add a hot problem below; its first review will be tomorrow. The search and grouping above already work on the available cards below; the due/upcoming filter applies once you have a plan." : "还没有题目。在下面「添加题目」里挑几道热题加进来。学完一题后，在下面把它加入计划；第一次复习安排在明天。上面的搜索和分组现在就能筛选题库；加入后，「今日到期 / 未到期」筛选也会生效。")
                 : trackedSorted.length === 0
                   ? (isEn ? "All scheduled problems are mastered." : "计划里的题目都已完成。")
                   : nextDate ? (isEn ? `Next due date: ${nextDate}.` : `下一批复习日期：${nextDate}。计划里的题可以随时提前复习。`) : (isEn ? "All scheduled problems are mastered." : "计划里的题目都已完成。")}
@@ -680,6 +687,13 @@ export function ReviewBoard() {
             <div className="rounded-3xl border border-dashed border-border px-6 py-10 text-center">
               <p className="text-sm font-medium">{isEn ? "No matching problems" : "没有符合条件的题目"}</p>
               <p className="mt-1 text-xs text-muted">{isEn ? "Try another keyword, or switch the review filter back to All." : "换个关键词，或者把复习状态筛选改回「全部」。"}</p>
+              <button
+                className="mt-3 inline-flex items-center rounded-lg border border-border px-3 py-1.5 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
+                onClick={() => { setListQuery(""); changeReviewFilter("all"); }}
+                type="button"
+              >
+                {isEn ? "Clear search & filters" : "清除搜索和筛选"}
+              </button>
             </div>
           ) : (
             <div className="flex flex-col gap-7">
@@ -762,7 +776,22 @@ export function ReviewBoard() {
           ) : (
             <div className="mt-4 pt-1">
               {untrackedGroups.length === 0 ? (
-                <p className="px-2 py-4 text-sm text-muted">{isEn ? "No matching problems left." : "没有符合条件的题目。"}</p>
+                <div className="px-2 py-4 text-sm text-muted">
+                  <p className="m-0">
+                    {listQuery.trim()
+                      ? (isEn ? "No matching problems left." : "没有符合条件的题目。")
+                      : (isEn ? "All problems are already in your review plan." : "所有题目都已加入复习计划。")}
+                  </p>
+                  {listQuery.trim() && (
+                    <button
+                      className="mt-2 inline-flex items-center rounded-lg border border-border px-2.5 py-1 text-xs text-muted transition-colors hover:border-accent/40 hover:text-accent"
+                      onClick={() => setListQuery("")}
+                      type="button"
+                    >
+                      {isEn ? "Clear search" : "清除搜索"}
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="flex flex-col gap-6">
                   {untrackedGroups.map((group) => {
