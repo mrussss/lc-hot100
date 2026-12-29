@@ -526,7 +526,10 @@ export function ReviewBoard() {
                         <TierChip tier={problem.tier} />
                       </div>
                       <span className="inline-flex items-center gap-2 text-xs text-muted"><StageDots item={item} />{REVIEW_STAGE_LABELS[item.level]}</span>
-                      <span className={`w-20 text-right text-xs ${due ? "text-danger" : "text-muted"}`}>{dueText(item, today, isEn)}</span>
+                      <span className={`flex w-24 shrink-0 flex-col items-end leading-tight ${due ? "text-danger" : "text-muted"}`}>
+                        <span className="text-[10px] tracking-wide text-muted">{isEn ? "NEXT REVIEW" : "下次复习"}</span>
+                        <span className="mt-0.5 text-xs">{dueText(item, today, isEn)}</span>
+                      </span>
                       <div className="flex items-center gap-1">
                         <Button onPress={() => startReview(item.problemId)} size="sm" variant={due ? "primary" : "secondary"}>{due ? (isEn ? "Review" : "复习") : (isEn ? "Review early" : "提前复习")}</Button>
                         <NextLink className="inline-flex h-8 items-center rounded-lg px-2 text-xs text-muted no-underline hover:bg-surface-secondary hover:text-foreground" href={localePath(`/p/${problem.id}/`, locale)} prefetch={false}>{isEn ? "Open" : "去题目页"}</NextLink>
@@ -558,7 +561,7 @@ export function ReviewBoard() {
       </section>
 
       <details
-        className="group overflow-hidden rounded-3xl border border-border bg-surface/70 shadow-surface"
+        className="overflow-hidden rounded-3xl border border-border bg-surface/70 shadow-surface"
         id="review-add"
         onToggle={(event) => setAddOpen(event.currentTarget.open)}
         open={addOpen}
@@ -570,7 +573,7 @@ export function ReviewBoard() {
             <span className="text-sm font-medium">{isEn ? "Add problems" : "添加题目到复习计划"}</span>
           </span>
           <span className="font-mono text-xs text-muted">{index ? (query.trim() ? `${isEn ? "Matched" : "匹配"} ${untracked.length} / ${isEn ? "total" : "共"} ${untrackedTotal} ${isEn ? "not in plan" : "道未加入"}` : `${untrackedTotal} ${isEn ? "available" : "道未加入"}`) : "--"}</span>
-          <ChevronDown className="shrink-0 text-muted transition-transform group-open:rotate-180" height={14} width={14} />
+          <ChevronDown className={clsx("shrink-0 text-muted transition-transform", addOpen && "rotate-180")} height={14} width={14} />
         </summary>
         <div className="border-t border-separator px-4 pb-4 pt-4 sm:px-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -590,7 +593,7 @@ export function ReviewBoard() {
           ) : indexLoading && !index ? (
             <p className="mt-4 text-sm text-muted">{isEn ? "Loading problems..." : "正在加载题目…"}</p>
           ) : (
-            <div className="mt-4 max-h-[580px] overflow-y-auto pe-1 pt-1">
+            <div className="mt-4 pt-1">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {untracked.map((problem) => (
                   <div className="h-full rounded-xl" data-review-add-card={problem.id} key={problem.id}>
@@ -600,14 +603,18 @@ export function ReviewBoard() {
                       onClick={() => add(problem.id)}
                       type="button"
                     >
-                      <span className="card card--default flex h-full min-h-[118px] flex-col gap-3 p-4 transition duration-200 group-hover:-translate-y-0.5 group-hover:border-accent/30 group-hover:shadow-lg">
+                      <span className="card card--default flex h-full min-h-[142px] flex-col gap-3 p-4 transition duration-200 group-hover:-translate-y-0.5 group-hover:border-accent/30 group-hover:shadow-lg">
                         <span className="flex items-center justify-between">
                           <span className="font-pixel text-[11px] tracking-wider text-muted">#{problem.id}</span>
                           <span className="inline-flex items-center gap-1 text-[11px] text-muted transition-colors group-hover:text-accent">
                             <span aria-hidden className="font-pixel text-[12px]">+</span>{isEn ? "Add" : "加入"}
                           </span>
                         </span>
-                        <span className="text-[15px] font-semibold leading-snug transition-colors group-hover:text-accent">{problem.name}</span>
+                        <span className="text-[15px] font-semibold leading-snug transition-colors group-hover:text-accent" data-review-add-title>{problem.name}</span>
+                        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted" data-review-add-schedule>
+                          <span className="font-pixel text-[10px] tracking-wider text-accent/80">REVIEW</span>
+                          <span>{isEn ? "Starts tomorrow · then 3 → 7 → 15 → 30 days" : "加入后：明天首复 → 3 → 7 → 15 → 30 天"}</span>
+                        </span>
                         <span className="mt-auto flex flex-wrap items-center gap-2">
                           <LevelPixels level={problem.level} />
                           <TopicChip topic={problem.topic} />

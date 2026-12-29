@@ -556,6 +556,26 @@ async function main() {
       return metricsSummary(metrics);
     });
 
+    await check("1.4", "添加题目区：全部卡片直接展开无内部滚动，每张有复习节奏小字，悬浮只高亮当前卡片", async () => {
+      const panel = addPanel(page);
+      const cards = panel.locator("[data-review-add-card]");
+      assertEqual(await cards.count(), 100, "空状态应直接展示 100 张待加入卡片");
+      const innerScrollers = await panel.evaluate((el) => [...el.querySelectorAll("*")].filter((node) => {
+        const style = getComputedStyle(node);
+        return ["auto", "scroll"].includes(style.overflowY) && node.scrollHeight > node.clientHeight + 2;
+      }).length);
+      assertEqual(innerScrollers, 0, "添加面板不应再有内部滚动框");
+      assertEqual(await panel.locator("[data-review-add-schedule]").count(), 100, "每张待加入卡片应有复习节奏小字");
+      const titles = panel.locator("[data-review-add-title]");
+      const before = await titles.evaluateAll((els) => els.slice(0, 3).map((el) => getComputedStyle(el).color));
+      await cards.first().hover();
+      await sleep(300);
+      const after = await titles.evaluateAll((els) => els.slice(0, 3).map((el) => getComputedStyle(el).color));
+      assert(before[0] !== after[0], "悬浮当前卡片应高亮它的标题");
+      assert(before[1] === after[1] && before[2] === after[2], "悬浮一张卡片不应让其他卡片一起变蓝");
+      return { cards: 100, innerScrollers, scheduleHints: 100, hovered: { before: before[0], after: after[0] }, untouched: [after[1], after[2]] };
+    });
+
     // ---------- 2. add a problem, persistence ----------
     await check("2.1", "「添加题目」搜索并加入 1. 两数之和：实际发出 PUT /api/review，action=add，首复明天", async () => {
       const panel = addPanel(page);
