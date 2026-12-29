@@ -3,14 +3,14 @@
 import { Button, Card, SearchField } from "@heroui/react";
 import clsx from "clsx";
 import NextLink from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ChevronDown, ChevronRight, DocIcon, EyeIcon, PlayIcon, ExternalIcon } from "@/components/icons";
 import { LevelPixels, PixelTitle } from "@/components/pixel";
 import { LevelChip, TierChip, TopicChip } from "@/components/tags";
-import { KPIGroup } from "@/components/ui";
+import { KPIGroup, Segment } from "@/components/ui";
 import { ForgettingCurve } from "@/components/review/forgetting-curve";
-import { useLocale, localePath, apiPath } from "@/lib/i18n";
+import { apiPath, localePath, tierInfo, useLocale } from "@/lib/i18n";
 import { codeIn, langLabel, langsFor } from "@/lib/langs";
 import { usePrefs } from "@/lib/prefs";
 import { useReview } from "@/lib/review";
@@ -25,8 +25,8 @@ import {
   type ReviewItem,
   type ReviewRating,
 } from "@/lib/review-core";
-import type { IndexData, ProblemDetail, ProblemSummary } from "@/lib/types";
-import { byImportance } from "@/lib/types";
+import type { IndexData, ProblemDetail, ProblemSummary, Tier } from "@/lib/types";
+import { LEVEL_ORDER, TIER_ORDER, byImportance } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const RATING_TONE: Record<ReviewRating, { border: string; dot: string; text: string }> = {
@@ -66,10 +66,10 @@ function StageDots({ item }: { item: ReviewItem }) {
   );
 }
 
-function ProblemLink({ problem, locale, children }: { problem: ProblemSummary; locale: "zh" | "en"; children?: React.ReactNode }) {
+function ProblemLink({ problem, locale, children, className }: { problem: ProblemSummary; locale: "zh" | "en"; children?: React.ReactNode; className?: string }) {
   return (
     <NextLink
-      className="text-foreground no-underline transition-colors hover:text-accent"
+      className={className ?? "text-foreground no-underline transition-colors hover:text-accent"}
       href={localePath(`/p/${problem.id}/`, locale)}
       prefetch={false}
     >
@@ -266,6 +266,86 @@ function ReviewHeading({ index, title, meta }: { index: string; title: string; m
   );
 }
 
+type ReviewGroupBy = "tier" | "level" | "topic";
+type ReviewStatusFilter = "all" | "due" | "upcoming";
+type ReviewRow = { item: ReviewItem; problem: ProblemSummary };
+
+function ReviewProblemCard({
+  row,
+  locale,
+  isEn,
+  today,
+  active,
+  onReview,
+  onRemove,
+}: {
+  row: ReviewRow;
+  locale: "zh" | "en";
+  isEn: boolean;
+  today: string;
+  active: boolean;
+  onReview: (problemId: number) => void;
+  onRemove: (problemId: number) => void;
+}) {
+  const { item, problem } = row;
+  const due = isDue(item, today);
+  const overdue = item.dueAt ? Math.max(0, -dayDiff(today, item.dueAt)) : 0;
+  const statusTone = overdue > 0 ? "text-danger" : due ? "text-accent" : "text-muted";
+  const dotTone = overdue > 0 ? "bg-danger" : due ? "bg-accent" : "bg-foreground/40";
+  const nextHint = item.mastered
+    ? (isEn ? "Mastered · no next review" : "已掌握 · 无需再排期")
+    : item.dueAt
+      ? (isEn ? `${REVIEW_STAGE_LABELS[item.level]} · next review ${item.dueAt}` : `${REVIEW_STAGE_LABELS[item.level]} · 下次复习 ${item.dueAt}`)
+      : (isEn ? "Next review: not scheduled" : "下次复习：未安排");
+
+  return (
+    <div className={clsx("group relative h-full rounded-3xl", active && "ring-2 ring-accent/50")} data-review-card={problem.id}>
+      <div className={clsx("card card--default relative flex h-full min-h-[172px] flex-col gap-3 p-4 transition duration-200 group-hover:-translate-y-0.5 group-hover:border-accent/30 group-hover:shadow-lg", active && "border-accent/50")}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-pixel text-[11px] tracking-wider text-muted">#{problem.id}</span>
+          <span className={clsx("inline-flex items-center gap-1.5 font-mono text-[11px]", statusTone)}>
+            <span aria-hidden className={clsx("size-1.5 rounded-[1px]", dotTone)} />
+            {dueText(item, today, isEn)}
+          </span>
+        </div>
+        <ProblemLink
+          className="text-[15px] font-semibold leading-snug text-foreground no-underline transition-colors after:absolute after:inset-0 after:content-[''] group-hover:text-accent"
+          locale={locale}
+          problem={problem}
+        >
+          {problem.name}
+        </ProblemLink>
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted" data-review-next-hint>
+          <span className="font-pixel text-[10px] tracking-wider text-accent/80">REVIEW</span>
+          <span>{nextHint}</span>
+        </span>
+        <div className="mt-auto flex flex-wrap items-center gap-2">
+          <LevelPixels level={problem.level} />
+          <TopicChip topic={problem.topic} />
+          <TierChip tier={problem.tier} />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-separator/60 pt-2">
+          <button
+            className="relative z-10 inline-flex h-7 items-center gap-1 rounded-lg bg-accent/10 px-2 text-[11px] font-medium text-accent transition-colors hover:bg-accent/20"
+            onClick={() => onReview(problem.id)}
+            type="button"
+          >
+            {isEn ? (due ? "Review" : "Review early") : (due ? "复习" : "提前复习")}
+            <span aria-hidden className="font-pixel text-[10px]">→</span>
+          </button>
+          <button
+            className="relative z-10 inline-flex h-7 items-center rounded-lg px-2 text-[11px] text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+            onClick={() => onRemove(problem.id)}
+            type="button"
+          >
+            {isEn ? "Remove" : "移出"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ReviewBoard() {
   const locale = useLocale();
   const isEn = locale === "en";
@@ -275,6 +355,39 @@ export function ReviewBoard() {
   const [completed, setCompleted] = useState<{ id: number; rating: ReviewRating; item: ReviewItem } | null>(null);
   const [query, setQuery] = useState("");
   const [addOpen, setAddOpen] = useState(false);
+  const [listQuery, setListQuery] = useState("");
+  const [reviewGroupBy, setReviewGroupBy] = useState<ReviewGroupBy>("tier");
+  const [reviewFilter, setReviewFilter] = useState<ReviewStatusFilter>("all");
+  const reviewSearchRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const savedGroup = localStorage.getItem("hot100:review:groupBy");
+      if (savedGroup === "tier" || savedGroup === "level" || savedGroup === "topic") setReviewGroupBy(savedGroup);
+      const savedFilter = localStorage.getItem("hot100:review:status");
+      if (savedFilter === "all" || savedFilter === "due" || savedFilter === "upcoming") setReviewFilter(savedFilter);
+    } catch { /* 使用默认分组 */ }
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.key !== "/") return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable]"))) return;
+      event.preventDefault();
+      reviewSearchRef.current?.querySelector("input")?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const changeReviewGroupBy = (next: ReviewGroupBy) => {
+    setReviewGroupBy(next);
+    try { localStorage.setItem("hot100:review:groupBy", next); } catch { /* 本次仍然有效 */ }
+  };
+  const changeReviewFilter = (next: ReviewStatusFilter) => {
+    setReviewFilter(next);
+    try { localStorage.setItem("hot100:review:status", next); } catch { /* 本次仍然有效 */ }
+  };
 
   const byId = useMemo(() => new Map((index?.problems ?? []).map((problem) => [problem.id, problem])), [index]);
   const dueSorted = useMemo(() => {
@@ -297,6 +410,24 @@ export function ReviewBoard() {
       .filter((row): row is { item: ReviewItem; problem: ProblemSummary } => !!row.problem)
       .sort((a, b) => byImportance(a.problem, b.problem));
   }, [state, byId]);
+  const reviewGroups = useMemo(() => {
+    const q = listQuery.trim().toLowerCase();
+    const shown = trackedSorted.filter(({ item, problem }) => {
+      if (reviewFilter === "due" && !isDue(item, today)) return false;
+      if (reviewFilter === "upcoming" && isDue(item, today)) return false;
+      return !q || String(problem.id) === q || problem.name.toLowerCase().includes(q) || problem.topic.toLowerCase().includes(q);
+    });
+    const byDue = (a: ReviewRow, b: ReviewRow) =>
+      (a.item.dueAt ?? "9999-99-99").localeCompare(b.item.dueAt ?? "9999-99-99") || byImportance(a.problem, b.problem);
+    const make = (keys: readonly string[], pick: (problem: ProblemSummary) => string) =>
+      keys
+        .map((key) => ({ key, items: shown.filter((row) => pick(row.problem) === key).sort(byDue) }))
+        .filter((group) => group.items.length > 0);
+    if (reviewGroupBy === "tier") return make(TIER_ORDER, (problem) => problem.tier);
+    if (reviewGroupBy === "level") return make(LEVEL_ORDER, (problem) => problem.level);
+    const topicOrder = index?.topics?.length ? index.topics : Array.from(new Set(shown.map((row) => row.problem.topic)));
+    return make(topicOrder, (problem) => problem.topic);
+  }, [index, listQuery, reviewFilter, reviewGroupBy, today, trackedSorted]);
   const untracked = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (index?.problems ?? [])
@@ -452,7 +583,7 @@ export function ReviewBoard() {
         </Card>
       )}
 
-      {activeRow?.item && activeRow.problem ? (
+      {activeRow?.item && activeRow.problem && (
         <ReviewSession
           isEn={isEn}
           item={activeRow.item}
@@ -463,85 +594,100 @@ export function ReviewBoard() {
           problem={activeRow.problem}
           today={today}
         />
-      ) : counts.due > 0 ? (
-        <section className="flex flex-col gap-3">
-          <ReviewHeading index="01 / QUEUE" meta={`${counts.due} ${isEn ? "due" : "道到期"}`} title={isEn ? "Due today" : "今日到期"} />
-          <p className="text-xs text-muted">{isEn ? "Oldest due first. Start from the top." : "按到期先后排列；先做最上面的一道。完成后按真实情况自评。"}</p>
-          <Card className="gap-0 overflow-hidden p-0">
-            <div className="divide-y divide-separator">
-              {dueSorted.map(({ item, problem }, index) => (
-                <div className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-secondary/40 sm:px-5" key={item.problemId}>
-                  <span className="w-6 shrink-0 font-pixel text-[10px] text-muted">{String(index + 1).padStart(2, "0")}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-[15px] font-semibold"><ProblemLink problem={problem} locale={locale}>{problem.id}. {problem.name}</ProblemLink></span>
-                      <TierChip tier={problem.tier} />
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
-                      <LevelChip level={problem.level} />
-                      <TopicChip topic={problem.topic} />
-                      <span className="inline-flex items-center gap-2"><StageDots item={item} />{REVIEW_STAGE_LABELS[item.level]}</span>
-                      <span className="text-danger">{dueText(item, today, isEn)}</span>
-                    </div>
-                  </div>
-                  <Button onPress={() => startReview(item.problemId)} size="sm" variant="primary">{isEn ? "Start review" : "开始复习"}</Button>
-                </div>
-              ))}
-            </div>
-          </Card>
-        </section>
-      ) : (
-        <section className="flex flex-col gap-3">
-          <ReviewHeading index="01 / QUEUE" title={isEn ? "Due today" : "今日到期"} />
-          <Card className="relative flex flex-col items-center gap-3 overflow-hidden px-6 py-9 text-center">
-            <span className="font-pixel text-[11px] tracking-[0.18em] text-accent">CLEAR FOR TODAY</span>
-            <p className="text-base font-medium">{isEn ? "No problems are due today." : "今天没有到期的题目。"}</p>
-            <p className="max-w-xl text-sm leading-6 text-muted">
-              {counts.tracked === 0
-                ? (isEn ? "Add a problem below after studying it. Its first review will be tomorrow." : "学完一题后，在下面把它加入计划；第一次复习安排在明天。想马上试一遍，可以用下面的「提前复习」。")
-                : nextDate ? (isEn ? `Next due date: ${nextDate}.` : `下一批复习日期：${nextDate}。计划里的题可以随时提前复习。`) : (isEn ? "All scheduled problems are mastered." : "计划里的题目都已完成。")}
-            </p>
-          </Card>
-        </section>
       )}
 
-      <section className="flex flex-col gap-3">
-        <ReviewHeading index="02 / PLAN" meta={`${counts.tracked} ${isEn ? "tracked" : "道在计划中"}`} title={isEn ? "My review plan" : "我的复习计划"} />
-        <p className="text-xs text-muted">{isEn ? "Problems you have added. Ratings adjust their next date. You can review any of them early." : "已经加入的题目；每次自评后，下次日期会自动变化。到期的先复习，没到期的也可以提前复习。"}</p>
-        {trackedSorted.length === 0 && masteredSorted.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border px-5 py-5 text-sm text-muted">
-            {isEn ? "Nothing here yet. Use the add panel below." : "还没有题目。在下面「添加题目」里挑几道热题加进来。"}
-          </div>
-        ) : (
-          trackedSorted.length > 0 && (
-            <Card className="gap-0 overflow-hidden p-0">
-              <div className="divide-y divide-separator">
-                {trackedSorted.map(({ item, problem }) => {
-                  const due = isDue(item, today);
+      <section className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <ReviewHeading index="01 / PLAN" meta={`${counts.tracked} ${isEn ? "tracked" : "道在计划中"}`} title={isEn ? "My review plan" : "我的复习计划"} />
+          <p className="text-xs text-muted">{isEn ? "Search or group by priority, difficulty, or topic. Ratings change the next date automatically." : "可以搜索，也可以按重要程度、难度、题型分组。每次自评后，下次复习日期会自动变化。"}</p>
+        </div>
+
+        {counts.due === 0 && (
+          <Card className="relative flex flex-col items-center gap-3 overflow-hidden px-6 py-7 text-center">
+            <span className="font-pixel text-[11px] tracking-[0.18em] text-accent">CLEAR FOR TODAY</span>
+            <p className="text-base font-medium">{isEn ? "No problems are due today." : "今天没有到期的题目。"}</p>
+            <p className="max-w-2xl text-sm leading-6 text-muted">
+              {trackedSorted.length === 0 && masteredSorted.length === 0
+                ? (isEn ? "Nothing here yet. Add a hot problem below; its first review will be tomorrow." : "还没有题目。在下面「添加题目」里挑几道热题加进来。学完一题后，在下面把它加入计划；第一次复习安排在明天。想马上试一遍，也可以用下面的「提前复习」。")
+                : trackedSorted.length === 0
+                  ? (isEn ? "All scheduled problems are mastered." : "计划里的题目都已完成。")
+                  : nextDate ? (isEn ? `Next due date: ${nextDate}.` : `下一批复习日期：${nextDate}。计划里的题可以随时提前复习。`) : (isEn ? "All scheduled problems are mastered." : "计划里的题目都已完成。")}
+            </p>
+          </Card>
+        )}
+
+        {trackedSorted.length > 0 && (
+          <>
+            <div className="z-30 -mx-4 flex flex-col gap-3 border-b border-separator bg-background/85 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 md:sticky md:top-14 md:flex-row md:items-center md:justify-between">
+              <div className="flex flex-wrap items-center gap-3">
+                <Segment aria-label={isEn ? "Group by" : "分组方式"} onSelectionChange={(key) => changeReviewGroupBy(key as ReviewGroupBy)} selectedKey={reviewGroupBy}>
+                  {(isEn
+                    ? [{ id: "tier", label: "Priority" }, { id: "level", label: "Difficulty" }, { id: "topic", label: "Topic" }]
+                    : [{ id: "tier", label: "重要程度" }, { id: "level", label: "难度" }, { id: "topic", label: "题型" }]
+                  ).map((option) => (
+                    <Segment.Item id={option.id} key={option.id}>{option.label}</Segment.Item>
+                  ))}
+                </Segment>
+                <Segment aria-label={isEn ? "Filter by review state" : "复习状态筛选"} onSelectionChange={(key) => changeReviewFilter(key as ReviewStatusFilter)} selectedKey={reviewFilter} size="sm" variant="ghost">
+                  <Segment.Item id="all">{isEn ? "All" : "全部"}</Segment.Item>
+                  <Segment.Item id="due">{isEn ? "Due" : "今日到期"}</Segment.Item>
+                  <Segment.Item id="upcoming">{isEn ? "Upcoming" : "未到期"}</Segment.Item>
+                </Segment>
+              </div>
+              <div className="md:w-64" ref={reviewSearchRef}>
+                <SearchField aria-label={isEn ? "Search review plan" : "搜索复习计划"} className="w-full" onChange={setListQuery} value={listQuery}>
+                  <SearchField.Group>
+                    <SearchField.SearchIcon />
+                    <SearchField.Input placeholder={isEn ? "ID, title, or topic (press /)" : "题号、题名或题型（按 / 搜索）"} />
+                    <SearchField.ClearButton />
+                  </SearchField.Group>
+                </SearchField>
+              </div>
+            </div>
+
+            {reviewGroups.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-border px-6 py-10 text-center">
+                <p className="text-sm font-medium">{isEn ? "No matching problems" : "没有符合条件的题目"}</p>
+                <p className="mt-1 text-xs text-muted">{isEn ? "Try another keyword, or switch the review filter back to All." : "换个关键词，或者把复习状态筛选改回「全部」。"}</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-7">
+                {reviewGroups.map((group) => {
+                  const tierMeta = reviewGroupBy === "tier" ? tierInfo(group.key as Tier, locale) : null;
+                  const levelTitle = reviewGroupBy === "level"
+                    ? (isEn ? ({ 简单: "Easy", 中等: "Medium", 困难: "Hard" }[group.key] ?? group.key) : group.key)
+                    : group.key;
                   return (
-                    <div className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-secondary/40 sm:px-5" key={item.problemId}>
-                      <span className="w-8 shrink-0 font-mono text-[11px] text-muted">#{problem.id}</span>
-                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                        <ProblemLink problem={problem} locale={locale}>{problem.name}</ProblemLink>
-                        <TierChip tier={problem.tier} />
+                    <div className="flex flex-col gap-3" key={group.key}>
+                      <div className="flex items-baseline gap-3">
+                        <h2 className="text-lg font-bold">{tierMeta ? tierMeta.label : levelTitle}</h2>
+                        <span className="chip chip--default chip--sm chip--secondary" data-slot="chip">
+                          <span className="chip__label" data-slot="chip-label">{group.items.length}</span>
+                        </span>
+                        {tierMeta && <span className="hidden text-sm text-muted sm:inline">{tierMeta.desc}</span>}
                       </div>
-                      <span className="inline-flex items-center gap-2 text-xs text-muted"><StageDots item={item} />{REVIEW_STAGE_LABELS[item.level]}</span>
-                      <span className={`flex w-24 shrink-0 flex-col items-end leading-tight ${due ? "text-danger" : "text-muted"}`}>
-                        <span className="text-[10px] tracking-wide text-muted">{isEn ? "NEXT REVIEW" : "下次复习"}</span>
-                        <span className="mt-0.5 text-xs">{dueText(item, today, isEn)}</span>
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <Button onPress={() => startReview(item.problemId)} size="sm" variant={due ? "primary" : "secondary"}>{due ? (isEn ? "Review" : "复习") : (isEn ? "Review early" : "提前复习")}</Button>
-                        <NextLink className="inline-flex h-8 items-center rounded-lg px-2 text-xs text-muted no-underline hover:bg-surface-secondary hover:text-foreground" href={localePath(`/p/${problem.id}/`, locale)} prefetch={false}>{isEn ? "Open" : "去题目页"}</NextLink>
-                        <button className="inline-flex h-8 items-center rounded-lg px-2 text-xs text-muted transition-colors hover:bg-danger/10 hover:text-danger" onClick={() => remove(problem.id)} type="button">{isEn ? "Remove" : "移出"}</button>
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {group.items.map((row) => (
+                          <ReviewProblemCard
+                            active={activeId === row.item.problemId}
+                            isEn={isEn}
+                            key={row.item.problemId}
+                            locale={locale}
+                            onRemove={remove}
+                            onReview={startReview}
+                            row={row}
+                            today={today}
+                          />
+                        ))}
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </Card>
-          )
+            )}
+          </>
         )}
+
         {masteredSorted.length > 0 && (
           <details className="rounded-2xl border border-border bg-surface/50 px-4 py-3">
             <summary className="cursor-pointer select-none text-sm text-muted">

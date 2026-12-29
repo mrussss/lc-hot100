@@ -698,9 +698,10 @@ async function main() {
       assertEqual(stats, { 今日到期: 1, 复习计划中: 1, 已掌握: 0, 今日已复习: 0 }, "到期状态统计");
       const body = await bodyText(page);
       assert(body.includes("开始今日复习 · 1"), "缺少「开始今日复习 · 1」按钮");
-      const dueSection = page.locator("section").filter({ has: page.getByRole("heading", { name: "今日到期", exact: true }) }).first();
-      const dueText = (await dueSection.innerText()).replace(/\n+/g, " | ");
-      assert(dueText.includes("1. 两数之和") && dueText.includes("逾期 1 天") && dueText.includes("开始复习"), `今日到期列表异常: ${dueText}`);
+      const dueCard = planSection(page).locator('[data-review-card="1"]');
+      await dueCard.waitFor();
+      const dueText = (await dueCard.innerText()).replace(/\n+/g, " | ");
+      assert(dueText.includes("两数之和") && dueText.includes("逾期 1 天") && dueText.includes("复习"), `到期卡片异常: ${dueText}`);
       const planText = (await planSection(page).innerText()).replace(/\n+/g, " | ");
       assert(planText.includes("第 1 天") && planText.includes("逾期 1 天") && planText.includes("复习"), `到期计划行异常: ${planText}`);
       assertEqual(syncPut.action, { type: "sync" }, "注入后 PUT action");
@@ -1057,6 +1058,65 @@ async function main() {
       assert(putActions.some((x) => x.action?.type === "remove"), "应记录到 remove PUT");
       assert(putActions.filter((x) => x.action?.type === "rate").length === 8, "应有 8 次 rate PUT（good×5 + again + hint + hard）");
       return { healthGets: bridge.healthGets, reviewGets: bridge.reviewGets, putCount: bridge.puts.length, putActions, blocked: bridge.blocked, observedBridgeRequests: observed, handlerHits: bridge.hits.length, all8791RequestsFulfilledByMock: true };
+    });
+
+    await check("6.3", "复习计划同首页：搜索、重要程度/难度/题型分组顺序、今日到期/未到期筛选", async () => {
+      const base = makeItem(0, today);
+      const itemFor = (problemId) => ({ ...base, problemId, dueAt: addDays(today, 1) });
+      const state = {
+        version: 1,
+        algorithm: "ebbinghaus-1-3-7-15-30",
+        updatedAt: new Date().toISOString(),
+        intervals: [...INTERVALS],
+        items: { "49": itemFor(49), "1": itemFor(1), "42": itemFor(42), "3": itemFor(3) },
+      };
+      await writeState(page, state);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const plan = planSection(page);
+      await waitFor("多题复习计划显示 4 张卡", async () => (await plan.locator("[data-review-card]").count()) === 4);
+      const headings = async () => (await plan.locator("h2").allInnerTexts()).map((text) => text.trim()).filter((text) => text !== "我的复习计划");
+      assertEqual(await headings(), ["Hot 20 · 重点", "P0 · 必做"], "重要程度分组顺序");
+      assert((await plan.locator("[data-review-next-hint]").count()) === 4, "每张计划卡片都应有下次复习日期小字");
+
+      await plan.getByRole("radio", { name: "难度", exact: true }).click();
+      await waitFor("切到难度分组", async () => (await headings()).length === 3);
+      assertEqual(await headings(), ["简单", "中等", "困难"], "难度分组顺序");
+
+      await plan.getByRole("radio", { name: "题型", exact: true }).click();
+      await waitFor("切到题型分组", async () => (await headings()).includes("滑动窗口"));
+      assertEqual(await headings(), ["哈希", "双指针", "滑动窗口"], "题型分组顺序");
+      await shot(page, "15-review-grouped-topic.png");
+
+      const search = plan.getByRole("searchbox", { name: "搜索复习计划" });
+      await search.fill("两数之和");
+      await waitFor("搜索两数之和只剩 1 张卡", async () => (await plan.locator("[data-review-card]").count()) === 1);
+      assert((await plan.locator('[data-review-card="1"]').count()) === 1, "搜索应只剩题 1");
+      await search.fill("哈希");
+      await waitFor("搜索题型哈希得到 2 张卡", async () => (await plan.locator("[data-review-card]").count()) === 2);
+      await search.fill("不存在的题");
+      await waitFor("搜索无结果显示空提示", async () => (await plan.innerText()).includes("没有符合条件的题目"));
+      await search.fill("");
+      await waitFor("清空搜索恢复 4 张卡", async () => (await plan.locator("[data-review-card]").count()) === 4);
+
+      await plan.getByRole("radio", { name: "今日到期", exact: true }).click();
+      await waitFor("未到期筛选在无到期题时为空", async () => (await plan.innerText()).includes("没有符合条件的题目"));
+      await plan.getByRole("radio", { name: "全部", exact: true }).click();
+      await waitFor("全部筛选恢复 4 张卡", async () => (await plan.locator("[data-review-card]").count()) === 4);
+      await plan.getByRole("radio", { name: "未到期", exact: true }).click();
+      await waitFor("未到期筛选显示 4 张卡", async () => (await plan.locator("[data-review-card]").count()) === 4);
+      await plan.getByRole("radio", { name: "全部", exact: true }).click();
+
+      state.items["49"] = { ...state.items["49"], dueAt: addDays(today, -1) };
+      state.updatedAt = new Date().toISOString();
+      await writeState(page, state);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await waitFor("到期状态重载后显示 4 张卡", async () => (await planSection(page).locator("[data-review-card]").count()) === 4);
+      await planSection(page).getByRole("radio", { name: "今日到期", exact: true }).click();
+      await waitFor("今日到期筛选只剩题 49", async () => (await planSection(page).locator("[data-review-card]").count()) === 1);
+      assert((await planSection(page).locator('[data-review-card="49"]').count()) === 1, "今日到期筛选应只剩题 49");
+      await planSection(page).getByRole("radio", { name: "全部", exact: true }).click();
+      await waitFor("最终全部筛选恢复 4 张卡", async () => (await planSection(page).locator("[data-review-card]").count()) === 4);
+      return { groups: { tier: ["Hot 20 · 重点", "P0 · 必做"], level: ["简单", "中等", "困难"], topic: ["哈希", "双指针", "滑动窗口"] }, search: ["两数之和 → 1", "哈希 → 2"], filter: "今日到期 → 题 49" };
     });
   } catch (error) {
     fatalError = error instanceof Error ? (error.stack ?? error.message) : String(error);
