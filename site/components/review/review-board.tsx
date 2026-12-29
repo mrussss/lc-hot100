@@ -270,6 +270,29 @@ type ReviewGroupBy = "tier" | "level" | "topic";
 type ReviewStatusFilter = "all" | "due" | "upcoming";
 type ReviewRow = { item: ReviewItem; problem: ProblemSummary };
 
+function reviewGroupMeta(groupBy: ReviewGroupBy, key: string, locale: "zh" | "en") {
+  if (groupBy === "tier") {
+    const meta = tierInfo(key as Tier, locale);
+    return { title: meta.label, desc: meta.desc };
+  }
+  if (groupBy === "level") {
+    return { title: locale === "en" ? ({ 简单: "Easy", 中等: "Medium", 困难: "Hard" }[key] ?? key) : key, desc: undefined };
+  }
+  return { title: key, desc: undefined };
+}
+
+function ReviewGroupHeading({ title, count, desc }: { title: string; count: number; desc?: string }) {
+  return (
+    <div className="flex items-baseline gap-3">
+      <h2 className="text-lg font-bold">{title}</h2>
+      <span className="chip chip--default chip--sm chip--secondary" data-slot="chip">
+        <span className="chip__label" data-slot="chip-label">{count}</span>
+      </span>
+      {desc && <span className="hidden text-sm text-muted sm:inline">{desc}</span>}
+    </div>
+  );
+}
+
 function ReviewProblemCard({
   row,
   locale,
@@ -353,7 +376,6 @@ export function ReviewBoard() {
   const { data: index, error: indexError, loading: indexLoading } = useApi<IndexData>(apiPath("/api/problems", locale));
   const [activeId, setActiveId] = useState<number | null>(null);
   const [completed, setCompleted] = useState<{ id: number; rating: ReviewRating; item: ReviewItem } | null>(null);
-  const [query, setQuery] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [listQuery, setListQuery] = useState("");
   const [reviewGroupBy, setReviewGroupBy] = useState<ReviewGroupBy>("tier");
@@ -429,12 +451,22 @@ export function ReviewBoard() {
     return make(topicOrder, (problem) => problem.topic);
   }, [index, listQuery, reviewFilter, reviewGroupBy, today, trackedSorted]);
   const untracked = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = listQuery.trim().toLowerCase();
     return (index?.problems ?? [])
       .filter((problem) => !state.items[String(problem.id)])
       .filter((problem) => !q || `${problem.id} ${problem.name} ${problem.topic}`.toLowerCase().includes(q))
       .sort(byImportance);
-  }, [index, state.items, query]);
+  }, [index, state.items, listQuery]);
+  const untrackedGroups = useMemo(() => {
+    const make = (keys: readonly string[], pick: (problem: ProblemSummary) => string) =>
+      keys
+        .map((key) => ({ key, items: untracked.filter((problem) => pick(problem) === key) }))
+        .filter((group) => group.items.length > 0);
+    if (reviewGroupBy === "tier") return make(TIER_ORDER, (problem) => problem.tier);
+    if (reviewGroupBy === "level") return make(LEVEL_ORDER, (problem) => problem.level);
+    const topicOrder = index?.topics?.length ? index.topics : Array.from(new Set(untracked.map((problem) => problem.topic)));
+    return make(topicOrder, (problem) => problem.topic);
+  }, [index, reviewGroupBy, untracked]);
   const untrackedTotal = useMemo(
     () => (index?.problems ?? []).filter((problem) => !state.items[String(problem.id)]).length,
     [index, state.items],
@@ -599,7 +631,34 @@ export function ReviewBoard() {
       <section className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <ReviewHeading index="01 / PLAN" meta={`${counts.tracked} ${isEn ? "tracked" : "道在计划中"}`} title={isEn ? "My review plan" : "我的复习计划"} />
-          <p className="text-xs text-muted">{isEn ? "Search or group by priority, difficulty, or topic. Ratings change the next date automatically." : "可以搜索，也可以按重要程度、难度、题型分组。每次自评后，下次复习日期会自动变化。"}</p>
+          <p className="text-xs text-muted">{isEn ? "Search or group by priority, difficulty, or topic — for the plan and the available problems below. Ratings change the next date automatically." : "可以搜索，也可以按重要程度、难度、题型分组；同时作用于复习计划和下方待加入题目。每次自评后，下次复习日期会自动变化。"}</p>
+        </div>
+
+        <div className="z-30 -mx-4 flex flex-col gap-3 border-b border-separator bg-background/85 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 md:sticky md:top-14 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
+            <Segment aria-label={isEn ? "Group by" : "分组方式"} onSelectionChange={(key) => changeReviewGroupBy(key as ReviewGroupBy)} selectedKey={reviewGroupBy}>
+              {(isEn
+                ? [{ id: "tier", label: "Priority" }, { id: "level", label: "Difficulty" }, { id: "topic", label: "Topic" }]
+                : [{ id: "tier", label: "重要程度" }, { id: "level", label: "难度" }, { id: "topic", label: "题型" }]
+              ).map((option) => (
+                <Segment.Item id={option.id} key={option.id}>{option.label}</Segment.Item>
+              ))}
+            </Segment>
+            <Segment aria-label={isEn ? "Filter by review state" : "复习状态筛选"} onSelectionChange={(key) => changeReviewFilter(key as ReviewStatusFilter)} selectedKey={reviewFilter} size="sm" variant="ghost">
+              <Segment.Item id="all">{isEn ? "All" : "全部"}</Segment.Item>
+              <Segment.Item id="due">{isEn ? "Due" : "今日到期"}</Segment.Item>
+              <Segment.Item id="upcoming">{isEn ? "Upcoming" : "未到期"}</Segment.Item>
+            </Segment>
+          </div>
+          <div className="md:w-64" ref={reviewSearchRef}>
+            <SearchField aria-label={isEn ? "Search review problems" : "搜索复习题目"} className="w-full" onChange={setListQuery} value={listQuery}>
+              <SearchField.Group>
+                <SearchField.SearchIcon />
+                <SearchField.Input placeholder={isEn ? "ID, title, or topic (press /)" : "题号、题名或题型（按 / 搜索）"} />
+                <SearchField.ClearButton />
+              </SearchField.Group>
+            </SearchField>
+          </div>
         </div>
 
         {counts.due === 0 && (
@@ -608,7 +667,7 @@ export function ReviewBoard() {
             <p className="text-base font-medium">{isEn ? "No problems are due today." : "今天没有到期的题目。"}</p>
             <p className="max-w-2xl text-sm leading-6 text-muted">
               {trackedSorted.length === 0 && masteredSorted.length === 0
-                ? (isEn ? "Nothing here yet. Add a hot problem below; its first review will be tomorrow." : "还没有题目。在下面「添加题目」里挑几道热题加进来。学完一题后，在下面把它加入计划；第一次复习安排在明天。想马上试一遍，也可以用下面的「提前复习」。")
+                ? (isEn ? "Nothing here yet. Add a hot problem below; its first review will be tomorrow. The search and grouping above already work on the available cards below; the due/upcoming filter applies once you have a plan." : "还没有题目。在下面「添加题目」里挑几道热题加进来。学完一题后，在下面把它加入计划；第一次复习安排在明天。想马上试一遍，也可以用下面的「提前复习」。上面的搜索和分组现在就能筛选题库；加入后，「今日到期 / 未到期」筛选也会生效。")
                 : trackedSorted.length === 0
                   ? (isEn ? "All scheduled problems are mastered." : "计划里的题目都已完成。")
                   : nextDate ? (isEn ? `Next due date: ${nextDate}.` : `下一批复习日期：${nextDate}。计划里的题可以随时提前复习。`) : (isEn ? "All scheduled problems are mastered." : "计划里的题目都已完成。")}
@@ -617,75 +676,37 @@ export function ReviewBoard() {
         )}
 
         {trackedSorted.length > 0 && (
-          <>
-            <div className="z-30 -mx-4 flex flex-col gap-3 border-b border-separator bg-background/85 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 md:sticky md:top-14 md:flex-row md:items-center md:justify-between">
-              <div className="flex flex-wrap items-center gap-3">
-                <Segment aria-label={isEn ? "Group by" : "分组方式"} onSelectionChange={(key) => changeReviewGroupBy(key as ReviewGroupBy)} selectedKey={reviewGroupBy}>
-                  {(isEn
-                    ? [{ id: "tier", label: "Priority" }, { id: "level", label: "Difficulty" }, { id: "topic", label: "Topic" }]
-                    : [{ id: "tier", label: "重要程度" }, { id: "level", label: "难度" }, { id: "topic", label: "题型" }]
-                  ).map((option) => (
-                    <Segment.Item id={option.id} key={option.id}>{option.label}</Segment.Item>
-                  ))}
-                </Segment>
-                <Segment aria-label={isEn ? "Filter by review state" : "复习状态筛选"} onSelectionChange={(key) => changeReviewFilter(key as ReviewStatusFilter)} selectedKey={reviewFilter} size="sm" variant="ghost">
-                  <Segment.Item id="all">{isEn ? "All" : "全部"}</Segment.Item>
-                  <Segment.Item id="due">{isEn ? "Due" : "今日到期"}</Segment.Item>
-                  <Segment.Item id="upcoming">{isEn ? "Upcoming" : "未到期"}</Segment.Item>
-                </Segment>
-              </div>
-              <div className="md:w-64" ref={reviewSearchRef}>
-                <SearchField aria-label={isEn ? "Search review plan" : "搜索复习计划"} className="w-full" onChange={setListQuery} value={listQuery}>
-                  <SearchField.Group>
-                    <SearchField.SearchIcon />
-                    <SearchField.Input placeholder={isEn ? "ID, title, or topic (press /)" : "题号、题名或题型（按 / 搜索）"} />
-                    <SearchField.ClearButton />
-                  </SearchField.Group>
-                </SearchField>
-              </div>
+          reviewGroups.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-border px-6 py-10 text-center">
+              <p className="text-sm font-medium">{isEn ? "No matching problems" : "没有符合条件的题目"}</p>
+              <p className="mt-1 text-xs text-muted">{isEn ? "Try another keyword, or switch the review filter back to All." : "换个关键词，或者把复习状态筛选改回「全部」。"}</p>
             </div>
-
-            {reviewGroups.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-border px-6 py-10 text-center">
-                <p className="text-sm font-medium">{isEn ? "No matching problems" : "没有符合条件的题目"}</p>
-                <p className="mt-1 text-xs text-muted">{isEn ? "Try another keyword, or switch the review filter back to All." : "换个关键词，或者把复习状态筛选改回「全部」。"}</p>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-7">
-                {reviewGroups.map((group) => {
-                  const tierMeta = reviewGroupBy === "tier" ? tierInfo(group.key as Tier, locale) : null;
-                  const levelTitle = reviewGroupBy === "level"
-                    ? (isEn ? ({ 简单: "Easy", 中等: "Medium", 困难: "Hard" }[group.key] ?? group.key) : group.key)
-                    : group.key;
-                  return (
-                    <div className="flex flex-col gap-3" key={group.key}>
-                      <div className="flex items-baseline gap-3">
-                        <h2 className="text-lg font-bold">{tierMeta ? tierMeta.label : levelTitle}</h2>
-                        <span className="chip chip--default chip--sm chip--secondary" data-slot="chip">
-                          <span className="chip__label" data-slot="chip-label">{group.items.length}</span>
-                        </span>
-                        {tierMeta && <span className="hidden text-sm text-muted sm:inline">{tierMeta.desc}</span>}
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {group.items.map((row) => (
-                          <ReviewProblemCard
-                            active={activeId === row.item.problemId}
-                            isEn={isEn}
-                            key={row.item.problemId}
-                            locale={locale}
-                            onRemove={remove}
-                            onReview={startReview}
-                            row={row}
-                            today={today}
-                          />
-                        ))}
-                      </div>
+          ) : (
+            <div className="flex flex-col gap-7">
+              {reviewGroups.map((group) => {
+                const meta = reviewGroupMeta(reviewGroupBy, group.key, locale);
+                return (
+                  <div className="flex flex-col gap-3" key={group.key}>
+                    <ReviewGroupHeading count={group.items.length} desc={meta.desc} title={meta.title} />
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {group.items.map((row) => (
+                        <ReviewProblemCard
+                          active={activeId === row.item.problemId}
+                          isEn={isEn}
+                          key={row.item.problemId}
+                          locale={locale}
+                          onRemove={remove}
+                          onReview={startReview}
+                          row={row}
+                          today={today}
+                        />
+                      ))}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
+                  </div>
+                );
+              })}
+            </div>
+          )
         )}
 
         {masteredSorted.length > 0 && (
@@ -718,12 +739,12 @@ export function ReviewBoard() {
             <span className="font-pixel text-[11px] tracking-[0.16em] text-accent">ADD TO PLAN</span>
             <span className="text-sm font-medium">{isEn ? "Add problems" : "添加题目到复习计划"}</span>
           </span>
-          <span className="font-mono text-xs text-muted">{index ? (query.trim() ? `${isEn ? "Matched" : "匹配"} ${untracked.length} / ${isEn ? "total" : "共"} ${untrackedTotal} ${isEn ? "not in plan" : "道未加入"}` : `${untrackedTotal} ${isEn ? "available" : "道未加入"}`) : "--"}</span>
+          <span className="font-mono text-xs text-muted">{index ? (listQuery.trim() ? `${isEn ? "Matched" : "匹配"} ${untracked.length} / ${isEn ? "total" : "共"} ${untrackedTotal} ${isEn ? "not in plan" : "道未加入"}` : `${untrackedTotal} ${isEn ? "available" : "道未加入"}`) : "--"}</span>
           <ChevronDown className={clsx("shrink-0 text-muted transition-transform", addOpen && "rotate-180")} height={14} width={14} />
         </summary>
         <div className="border-t border-separator px-4 pb-4 pt-4 sm:px-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <SearchField aria-label={isEn ? "Search problems to add" : "搜索要加入复习的题目"} className="w-full sm:max-w-sm" onChange={setQuery} value={query}>
+            <SearchField aria-label={isEn ? "Search problems to add" : "搜索要加入复习的题目"} className="w-full sm:max-w-sm" onChange={setListQuery} value={listQuery}>
               <SearchField.Group>
                 <SearchField.SearchIcon />
                 <SearchField.Input placeholder={isEn ? "Problem number, name, or topic" : "题号、题名或题型"} />
@@ -740,39 +761,52 @@ export function ReviewBoard() {
             <p className="mt-4 text-sm text-muted">{isEn ? "Loading problems..." : "正在加载题目…"}</p>
           ) : (
             <div className="mt-4 pt-1">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {untracked.map((problem) => (
-                  <div className="h-full rounded-xl" data-review-add-card={problem.id} key={problem.id}>
-                    <button
-                      aria-label={isEn ? "Add" : "加入"}
-                      className="group block h-full w-full rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                      onClick={() => add(problem.id)}
-                      type="button"
-                    >
-                      <span className="card card--default flex h-full min-h-[142px] flex-col gap-3 p-4 transition duration-200 group-hover:-translate-y-0.5 group-hover:border-accent/30 group-hover:shadow-lg">
-                        <span className="flex items-center justify-between">
-                          <span className="font-pixel text-[11px] tracking-wider text-muted">#{problem.id}</span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-muted transition-colors group-hover:text-accent">
-                            <span aria-hidden className="font-pixel text-[12px]">+</span>{isEn ? "Add" : "加入"}
-                          </span>
-                        </span>
-                        <span className="text-[15px] font-semibold leading-snug transition-colors group-hover:text-accent" data-review-add-title>{problem.name}</span>
-                        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted" data-review-add-schedule>
-                          <span className="font-pixel text-[10px] tracking-wider text-accent/80">REVIEW</span>
-                          <span>{isEn ? "Starts tomorrow · then 3 → 7 → 15 → 30 days" : "加入后：明天首复 → 3 → 7 → 15 → 30 天"}</span>
-                        </span>
-                        <span className="mt-auto flex flex-wrap items-center gap-2">
-                          <LevelPixels level={problem.level} />
-                          <TopicChip topic={problem.topic} />
-                          <TierChip tier={problem.tier} />
-                          <ChevronRight className="ms-auto text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent" height={14} width={14} />
-                        </span>
-                      </span>
-                    </button>
-                  </div>
-                ))}
-                {!untracked.length && <p className="col-span-full px-2 py-4 text-sm text-muted">{isEn ? "No matching problems left." : "没有符合条件的题目。"}</p>}
-              </div>
+              {untrackedGroups.length === 0 ? (
+                <p className="px-2 py-4 text-sm text-muted">{isEn ? "No matching problems left." : "没有符合条件的题目。"}</p>
+              ) : (
+                <div className="flex flex-col gap-6">
+                  {untrackedGroups.map((group) => {
+                    const meta = reviewGroupMeta(reviewGroupBy, group.key, locale);
+                    return (
+                      <div className="flex flex-col gap-3" key={group.key}>
+                        <ReviewGroupHeading count={group.items.length} desc={meta.desc} title={meta.title} />
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {group.items.map((problem) => (
+                            <div className="h-full rounded-xl" data-review-add-card={problem.id} key={problem.id}>
+                              <button
+                                aria-label={isEn ? "Add" : "加入"}
+                                className="group block h-full w-full rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                onClick={() => add(problem.id)}
+                                type="button"
+                              >
+                                <span className="card card--default flex h-full min-h-[142px] flex-col gap-3 p-4 transition duration-200 group-hover:-translate-y-0.5 group-hover:border-accent/30 group-hover:shadow-lg">
+                                  <span className="flex items-center justify-between">
+                                    <span className="font-pixel text-[11px] tracking-wider text-muted">#{problem.id}</span>
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-muted transition-colors group-hover:text-accent">
+                                      <span aria-hidden className="font-pixel text-[12px]">+</span>{isEn ? "Add" : "加入"}
+                                    </span>
+                                  </span>
+                                  <span className="text-[15px] font-semibold leading-snug transition-colors group-hover:text-accent" data-review-add-title>{problem.name}</span>
+                                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted" data-review-add-schedule>
+                                    <span className="font-pixel text-[10px] tracking-wider text-accent/80">REVIEW</span>
+                                    <span>{isEn ? "Starts tomorrow · then 3 → 7 → 15 → 30 days" : "加入后：明天首复 → 3 → 7 → 15 → 30 天"}</span>
+                                  </span>
+                                  <span className="mt-auto flex flex-wrap items-center gap-2">
+                                    <LevelPixels level={problem.level} />
+                                    <TopicChip topic={problem.topic} />
+                                    <TierChip tier={problem.tier} />
+                                    <ChevronRight className="ms-auto text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent" height={14} width={14} />
+                                  </span>
+                                </span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

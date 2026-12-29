@@ -576,6 +576,22 @@ async function main() {
       return { cards: 100, innerScrollers, scheduleHints: 100, hovered: { before: before[0], after: after[0] }, untouched: [after[1], after[2]] };
     });
 
+    await check("1.5", "空状态也显示搜索、三类分组与状态筛选控件", async () => {
+      const plan = planSection(page);
+      for (const label of ["重要程度", "难度", "题型", "全部", "今日到期", "未到期"]) {
+        assert((await plan.getByRole("radio", { name: label, exact: true }).count()) === 1, `空状态应显示单选控件「${label}」`);
+      }
+      assertEqual(await plan.getByRole("radio", { name: "重要程度", exact: true }).getAttribute("aria-checked"), "true", "默认分组应为重要程度");
+      assertEqual(await plan.getByRole("radio", { name: "全部", exact: true }).getAttribute("aria-checked"), "true", "默认状态筛选应为全部");
+      assert((await plan.getByRole("searchbox", { name: "搜索复习题目" }).count()) === 1, "空状态应显示复习题目搜索框");
+      const search = plan.getByRole("searchbox", { name: "搜索复习题目" });
+      await search.fill("两数之和");
+      await waitFor("空状态顶部搜索也能筛出添加卡片", async () => (await addPanel(page).locator("[data-review-add-card]").count()) === 1);
+      await search.fill("");
+      await waitFor("清空顶部搜索恢复 100 张添加卡片", async () => (await addPanel(page).locator("[data-review-add-card]").count()) === 100);
+      return { groupBy: ["重要程度", "难度", "题型"], filters: ["全部", "今日到期", "未到期"], searchVisible: true, searchFiltersAddCardsInEmptyState: true };
+    });
+
     // ---------- 2. add a problem, persistence ----------
     await check("2.1", "「添加题目」搜索并加入 1. 两数之和：实际发出 PUT /api/review，action=add，首复明天", async () => {
       const panel = addPanel(page);
@@ -1087,7 +1103,7 @@ async function main() {
       assertEqual(await headings(), ["哈希", "双指针", "滑动窗口"], "题型分组顺序");
       await shot(page, "15-review-grouped-topic.png");
 
-      const search = plan.getByRole("searchbox", { name: "搜索复习计划" });
+      const search = plan.getByRole("searchbox", { name: "搜索复习题目" });
       await search.fill("两数之和");
       await waitFor("搜索两数之和只剩 1 张卡", async () => (await plan.locator("[data-review-card]").count()) === 1);
       assert((await plan.locator('[data-review-card="1"]').count()) === 1, "搜索应只剩题 1");
